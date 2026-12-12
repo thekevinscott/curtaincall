@@ -557,6 +557,24 @@ describe("terminal kill", () => {
   });
 });
 
+describe("terminal emulator replies", () => {
+  it("forwards the answer to a device attributes query", async () => {
+    const { term, child } = started();
+    await term._feed("\x1b[c");
+    assert.ok(
+      child.write.mock.calls.some(([data]) => data.startsWith("\x1b[?")),
+    );
+  });
+
+  it("stops forwarding after kill", async () => {
+    const { term, child } = started();
+    child.emitExit(0);
+    await term.kill();
+    await term._feed("\x1b[c");
+    assert.equal(child.write.mock.calls.length, 0);
+  });
+});
+
 describe("terminal toSnapshot", () => {
   it("returns string", () => {
     const term = makeTerminal(3, 10);

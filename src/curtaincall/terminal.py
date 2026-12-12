@@ -59,6 +59,7 @@ class Terminal:
             rows,
             history=history,
         )
+        self._screen.write_process_input = self._reply
         self._stream = pyte.ByteStream(self._screen)
         self._child: pexpect.spawn | None = None
         self._reader_thread: threading.Thread | None = None
@@ -87,6 +88,11 @@ class Terminal:
         self._running = True
         self._reader_thread = threading.Thread(target=self._reader_loop, daemon=True)
         self._reader_thread.start()
+
+    def _reply(self, data: str) -> None:
+        """Send the emulator's answer to a terminal query back to the child."""
+        if self._running and self._child is not None:
+            self._child.send(data.encode())
 
     def _reader_loop(self) -> None:
         """Background loop: read PTY output and feed it to the VT100 emulator."""
