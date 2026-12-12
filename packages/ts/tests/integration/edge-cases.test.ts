@@ -140,6 +140,16 @@ describe("terminal edge cases", () => {
     assert.equal(term.isAlive, false);
   });
 
+  it("kill sends the requested signal first", async ({
+    terminal,
+    fixtureCmd,
+  }) => {
+    const term = terminal(fixtureCmd("signal_handler.py"));
+    await expect(term.getByText("Running")).toBeVisible();
+    await term.kill({ signal: "SIGINT" });
+    assert.equal(term.exitCode, 130);
+  });
+
   it("buffer readable after kill", async ({ terminal, fixtureCmd }) => {
     const term = terminal(fixtureCmd("signal_handler.py"));
     await expect(term.getByText("Running")).toBeVisible();
