@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
 import { Locator } from "./locator.js";
 import { Terminal } from "./terminal.js";
+import type { CellStyle } from "./types.js";
 
 export interface TimeoutOptions {
   /** Milliseconds. */
@@ -45,6 +46,10 @@ export function colorMatches(actual: string, expected: string): boolean {
   }
 
   return COLOR_ALIASES.get(expectedLower)?.has(actualLower) ?? false;
+}
+
+function isHighlighted(char: CellStyle): boolean {
+  return char.reverse || char.bg !== "default";
 }
 
 async function pollUntil(
@@ -121,25 +126,26 @@ export class LocatorAssertions {
     });
   }
 
-  private _toHaveColor(
-    ground: "fg" | "bg",
-    color: string,
+  private _pollCells(
+    predicate: (char: CellStyle) => boolean,
+    expectation: string,
+    every: boolean,
     timeout: number,
   ): Promise<void> {
     const check = (): boolean => {
-      const cells = this._locator.cells;
-      if (cells.length === 0) {
-        return false;
-      }
       const terminal = this._locator._terminal;
-      return cells.every((cell) =>
-        colorMatches(terminal._getCharAt(cell.row, cell.col)[ground], color),
+      const results = this._locator.cells.map((cell) =>
+        predicate(terminal._getCharAt(cell.row, cell.col)),
+      );
+      return (
+        results.length > 0 &&
+        (every ? results.every(Boolean) : !results.some(Boolean))
       );
     };
 
     return poll(check, {
       timeout,
-      failureMessage: `Expected text ${inspect(this._locator._text)} to have ${ground} color ${inspect(color)}`,
+      failureMessage: `Expected text ${inspect(this._locator._text)} ${expectation}`,
       screenFn: this._screenFn,
     });
   }
@@ -149,7 +155,12 @@ export class LocatorAssertions {
     color: string,
     { timeout = 5000 }: TimeoutOptions = {},
   ): Promise<void> {
-    return this._toHaveColor("fg", color, timeout);
+    return this._pollCells(
+      (char) => colorMatches(char.fg, color),
+      `to have fg color ${inspect(color)}`,
+      true,
+      timeout,
+    );
   }
 
   /** Assert the matched text has the expected background color. */
@@ -157,7 +168,27 @@ export class LocatorAssertions {
     color: string,
     { timeout = 5000 }: TimeoutOptions = {},
   ): Promise<void> {
-    return this._toHaveColor("bg", color, timeout);
+    return this._pollCells(
+      (char) => colorMatches(char.bg, color),
+      `to have bg color ${inspect(color)}`,
+      true,
+      timeout,
+    );
+  }
+
+  /** Assert every matched cell is reverse video or has a non-default background. */
+  toBeHighlighted({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
+    return this._pollCells(isHighlighted, "to be highlighted", true, timeout);
+  }
+
+  /** Assert the matched text is on screen and no cell of it is highlighted. */
+  notToBeHighlighted({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
+    return this._pollCells(
+      isHighlighted,
+      "NOT to be highlighted",
+      false,
+      timeout,
+    );
   }
 
   /** Assert the matched text contains the given substring. */

@@ -42,6 +42,10 @@ def _color_matches(actual: str, expected: str) -> bool:
     return actual_lower in aliases
 
 
+def _is_highlighted(char) -> bool:
+    return bool(char.reverse) or char.bg != "default"
+
+
 def _fail(failure_message: str, screen_fn: callable | None) -> None:
     msg = failure_message
     if screen_fn:
@@ -121,49 +125,48 @@ class LocatorAssertions:
             terminal=self._locator._terminal,
         )
 
-    def to_have_fg_color(self, color: str, *, timeout: float = 5.0) -> None:
-        """Assert the matched text has the expected foreground color."""
-
+    def _poll_cells(
+        self, predicate: callable, expectation: str, *, every: bool, timeout: float
+    ) -> None:
         def check() -> bool:
             cells = self._locator.cells
-            if not cells:
-                return False
             terminal = self._locator._terminal
-            for cell in cells:
-                char = terminal._get_char_at(cell.row, cell.col)
-                if not _color_matches(char.fg, color):
-                    return False
-            return True
+            results = [predicate(terminal._get_char_at(c.row, c.col)) for c in cells]
+            return bool(cells) and (all(results) if every else not any(results))
 
         _poll(
             check_fn=check,
             timeout=timeout,
-            failure_message=f"Expected text {self._locator._text!r} to have fg color {color!r}",
+            failure_message=f"Expected text {self._locator._text!r} {expectation}",
             screen_fn=self._locator._terminal._get_screen_text,
             terminal=self._locator._terminal,
+        )
+
+    def to_have_fg_color(self, color: str, *, timeout: float = 5.0) -> None:
+        """Assert the matched text has the expected foreground color."""
+        self._poll_cells(
+            lambda char: _color_matches(char.fg, color),
+            f"to have fg color {color!r}",
+            every=True,
+            timeout=timeout,
         )
 
     def to_have_bg_color(self, color: str, *, timeout: float = 5.0) -> None:
         """Assert the matched text has the expected background color."""
-
-        def check() -> bool:
-            cells = self._locator.cells
-            if not cells:
-                return False
-            terminal = self._locator._terminal
-            for cell in cells:
-                char = terminal._get_char_at(cell.row, cell.col)
-                if not _color_matches(char.bg, color):
-                    return False
-            return True
-
-        _poll(
-            check_fn=check,
+        self._poll_cells(
+            lambda char: _color_matches(char.bg, color),
+            f"to have bg color {color!r}",
+            every=True,
             timeout=timeout,
-            failure_message=f"Expected text {self._locator._text!r} to have bg color {color!r}",
-            screen_fn=self._locator._terminal._get_screen_text,
-            terminal=self._locator._terminal,
         )
+
+    def to_be_highlighted(self, *, timeout: float = 5.0) -> None:
+        """Assert every matched cell is reverse video or has a non-default background."""
+        self._poll_cells(_is_highlighted, "to be highlighted", every=True, timeout=timeout)
+
+    def not_to_be_highlighted(self, *, timeout: float = 5.0) -> None:
+        """Assert the matched text is on screen and no cell of it is highlighted."""
+        self._poll_cells(_is_highlighted, "NOT to be highlighted", every=False, timeout=timeout)
 
     def to_contain_text(self, text: str, *, timeout: float = 5.0) -> None:
         """Assert the matched text contains the given substring."""
