@@ -4,13 +4,7 @@
 [putitoutthere]
 version = 1
 
-[[package]]
-name       = "curtaincall"
-kind       = "pypi"
-path       = "."
-globs      = ["src/**", "pyproject.toml"]
-build      = "hatch"
-tag_format = "v{version}"
+# PyPI publishing (`curtaincall`, kind = "pypi") is paused. Restore its [[package]] block and the pypi-publish / pypi-tag jobs in release.yml (see git history) to resume.
 
 [[package]]
 name       = "curtaincall-cli"

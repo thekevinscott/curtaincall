@@ -152,6 +152,8 @@ uv run just ci              # Full local CI (lint + format + unit tests)
 - **Do NOT hardcode version** in `pyproject.toml` -- it uses `dynamic = ["version"]`
 
 ### Cutting a Release
+> **PyPI releases are paused.** `putitoutthere.toml` lists only the npm package (`curtaincall-cli`, path `packages/ts`, tags `ts-v{version}`). The PyPI steps below describe how it worked before the pause and return when PyPI publishing resumes.
+
 Releases are orchestrated by [putitoutthere](https://github.com/thekevinscott/putitoutthere): `.github/workflows/release.yml` calls its reusable `release.yml@v0` workflow. Configuration lives in `putitoutthere.toml` at the repo root (`build = "hatch"`, `tag_format = "v{version}"`). `.github/workflows/putitoutthere-check.yml` validates that config against the engine's current schema on every PR; preview a release locally with `npx putitoutthere plan`.
 
 - **Patch** (bug fixes): ships automatically on every merge to main that touches a path in the config's `globs` (currently `src/**`, `pyproject.toml`). Docs / tests / CI-only merges do not cascade

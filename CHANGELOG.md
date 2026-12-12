@@ -27,6 +27,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Changed
 
+- PyPI releases are paused. The release workflow publishes only the npm package for now, so the Python package stays at 0.4.0 on PyPI until publishing resumes.
 - Minimum supported Python lowered from 3.12 to 3.10, so projects supporting 3.10+ can add curtaincall as a dev dependency without environment markers. CI now tests 3.10 through 3.13.
 - Documentation restructured into three levels with clear roles: `README.md` (concise overview that mirrors the `docs/` structure as `##` headings), `docs/` (full markdown that ships inside the installed package at `curtaincall/docs/` so agents can read it without network access), and the published mkdocs site (1:1 with `docs/`). Each `docs/` page now links to its published URL at the top, and each `README.md` section links to the corresponding `docs/` page.
 - Wheel build now force-includes `docs/` under `curtaincall/docs/`; sdist now declares an explicit `include` list covering source, tests, docs, and project metadata files.
