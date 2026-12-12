@@ -338,7 +338,7 @@ def _styled_locator(*chars: dict):
     loc._text = "X"
     loc._terminal._get_screen_text.return_value = ""
     styled = [MagicMock(reverse=c.get("reverse", False), bg=c.get("bg", "default")) for c in chars]
-    loc._terminal._get_char_at.side_effect = lambda row, col: styled[col]
+    loc._terminal._get_char_at.side_effect = lambda _row, col: styled[col]
     return LocatorAssertions(loc)
 
 
