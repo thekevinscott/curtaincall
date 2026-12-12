@@ -15,7 +15,5 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     with:
       release_packages: ${{ inputs.release_packages }}
