@@ -292,6 +292,51 @@ describe("locator assertions", () => {
     const assertions = new LocatorAssertions(loc);
     await rejectsWith(assertions.toHaveBgColor("red", { timeout: 200 }));
   });
+
+  it("toBeHighlighted passes for reverse video", async () => {
+    const loc = coloredLocator("S", { reverse: true, bg: "default" });
+    await new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 });
+  });
+
+  it("toBeHighlighted passes for non-default background", async () => {
+    const loc = coloredLocator("H", { reverse: false, bg: "blue" });
+    await new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 });
+  });
+
+  it("toBeHighlighted raises on plain text", async () => {
+    const loc = coloredLocator("P", { reverse: false, bg: "default" });
+    await rejectsWith(
+      new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 }),
+      /to be highlighted/,
+    );
+  });
+
+  it("toBeHighlighted fails when no cells", async () => {
+    const loc = mockLocator({ text: "MISSING", screen: "" });
+    await rejectsWith(
+      new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 }),
+    );
+  });
+
+  it("notToBeHighlighted passes on plain text", async () => {
+    const loc = coloredLocator("P", { reverse: false, bg: "default" });
+    await new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 });
+  });
+
+  it("notToBeHighlighted raises on highlighted text", async () => {
+    const loc = coloredLocator("S", { reverse: true, bg: "default" });
+    await rejectsWith(
+      new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 }),
+      /NOT to be highlighted/,
+    );
+  });
+
+  it("notToBeHighlighted fails when no cells", async () => {
+    const loc = mockLocator({ text: "MISSING", screen: "" });
+    await rejectsWith(
+      new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 }),
+    );
+  });
 });
 
 function mockTerminal(isAlive: boolean) {

@@ -332,6 +332,44 @@ def describe_locator_assertions():
             assertions.to_have_bg_color("red", timeout=0.2)
 
 
+def _styled_locator(*chars: dict):
+    loc = MagicMock()
+    loc.cells = [MagicMock(row=0, col=i) for i in range(len(chars))]
+    loc._text = "X"
+    loc._terminal._get_screen_text.return_value = ""
+    styled = [MagicMock(reverse=c.get("reverse", False), bg=c.get("bg", "default")) for c in chars]
+    loc._terminal._get_char_at.side_effect = lambda row, col: styled[col]
+    return LocatorAssertions(loc)
+
+
+def describe_highlight_assertions():
+
+    def it_passes_for_reverse_video():
+        _styled_locator({"reverse": True}).to_be_highlighted(timeout=0.2)
+
+    def it_passes_for_non_default_background():
+        _styled_locator({"bg": "blue"}).to_be_highlighted(timeout=0.2)
+
+    def it_fails_when_any_cell_is_plain():
+        with pytest.raises(AssertionError, match="to be highlighted"):
+            _styled_locator({"reverse": True}, {}).to_be_highlighted(timeout=0.2)
+
+    def it_fails_when_no_cells():
+        with pytest.raises(AssertionError):
+            _styled_locator().to_be_highlighted(timeout=0.2)
+
+    def it_negative_passes_when_no_cell_is_highlighted():
+        _styled_locator({}, {}).not_to_be_highlighted(timeout=0.2)
+
+    def it_negative_fails_when_any_cell_is_highlighted():
+        with pytest.raises(AssertionError, match="NOT to be highlighted"):
+            _styled_locator({}, {"bg": "blue"}).not_to_be_highlighted(timeout=0.2)
+
+    def it_negative_fails_when_no_cells():
+        with pytest.raises(AssertionError):
+            _styled_locator().not_to_be_highlighted(timeout=0.2)
+
+
 def describe_terminal_assertions():
 
     def it_returns_snapshot():

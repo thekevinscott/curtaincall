@@ -43,4 +43,34 @@ describe("color assertions", () => {
       assert.AssertionError,
     );
   });
+
+  it("detects reverse video highlight", async ({ terminal, fixtureCmd }) => {
+    const term = terminal(fixtureCmd("colors.py"));
+    await expect(term.getByText("SELECTED")).toBeHighlighted();
+  });
+
+  it("detects background highlight", async ({ terminal, fixtureCmd }) => {
+    const term = terminal(fixtureCmd("colors.py"));
+    await expect(term.getByText("HIGHLIGHT")).toBeHighlighted();
+  });
+
+  it("detects plain text is not highlighted", async ({
+    terminal,
+    fixtureCmd,
+  }) => {
+    const term = terminal(fixtureCmd("colors.py"));
+    await expect(term.getByText("reversed")).notToBeHighlighted();
+  });
+
+  it("raises when plain text is expected highlighted", async ({
+    terminal,
+    fixtureCmd,
+  }) => {
+    const term = terminal(fixtureCmd("colors.py"));
+    await expect(term.getByText("reversed")).toBeVisible();
+    await assert.rejects(
+      expect(term.getByText("reversed")).toBeHighlighted({ timeout: 500 }),
+      assert.AssertionError,
+    );
+  });
 });
