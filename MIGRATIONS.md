@@ -68,7 +68,7 @@ TypeScript (`curtaincall-cli`) only. The underscore members of `Terminal`, `Loca
 | Read the screen as text | `term._getScreenText()`, or joining `_getCharAt(...).data` across a row | `term.getBuffer()` / `term.getViewableBuffer()`, or `term.getByText(...).text()` |
 | Viewport size | `term._rows`, `term._cols` | `term.getViewableBuffer().length` and `term.getViewableBuffer()[0].length` |
 | Scrollback length | `term._scrollbackLen()` | `term.getBuffer().length - term.getViewableBuffer().length` |
-| Stop the program | `term._child.kill("SIGKILL")` | `await term.kill()` |
+| Stop the program | `term._child.kill("SIGKILL")` | `await term.kill({ signal: "SIGKILL" })`, or `await term.kill()` for the graceful sequence |
 | Answer terminal queries (DA1, cursor position) | `term._screen.onData((d) => term._child.write(d))` | Remove it. `start()` now forwards the emulator's replies itself. |
 | Locator search text | `locator._text`, `locator._full` | Keep the value you passed to `getByText()`. |
 | Wait for a key press to move a selection | Polling `_getCharAt` across `_rows` × `_cols` for reverse video | Press the key, then `await expect(term.getByText(target)).toBeHighlighted()`. |
@@ -79,7 +79,7 @@ _None._
 
 ### Behavior changes without code changes
 
-- `await term.kill()` sends SIGHUP, SIGCONT, SIGINT and SIGKILL in order and waits up to 100ms after each one. A program that handles SIGHUP gracefully takes longer to stop than with a direct `_child.kill("SIGKILL")`, which used to be possible.
+- `await term.kill()` sends SIGHUP, SIGCONT, SIGINT and SIGKILL in order and waits up to 100ms after each one, so a program that handles SIGHUP gracefully takes longer to stop. Pass `{ signal: "SIGKILL" }` to stop it at once.
 
 ### Verification
 

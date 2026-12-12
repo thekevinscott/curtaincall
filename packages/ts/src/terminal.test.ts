@@ -506,6 +506,29 @@ describe("terminal kill", () => {
     assert.equal(term.isAlive, false);
   });
 
+  it("sends the given signal first", async () => {
+    const { term, child } = started();
+    child.kill.mockImplementation(() => child.emitExit(0, 9));
+    await term.kill({ signal: "SIGKILL" });
+    assert.deepEqual(child.kill.mock.calls, [["SIGKILL"]]);
+  });
+
+  it("escalates after the given signal", async () => {
+    const { term, child } = started();
+    child.kill.mockImplementation((signal: string) => {
+      if (signal === "SIGINT") {
+        child.emitExit(0, 2);
+      }
+    });
+    await term.kill({ signal: "SIGTERM" });
+    assert.deepEqual(child.kill.mock.calls, [
+      ["SIGTERM"],
+      ["SIGHUP"],
+      ["SIGCONT"],
+      ["SIGINT"],
+    ]);
+  });
+
   it("leaves dead child without terminate", async () => {
     const { term, child } = started();
     child.emitExit(0);

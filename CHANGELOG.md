@@ -10,6 +10,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Added
 
+- `Terminal.kill({ signal })` in TypeScript sends the given signal before the usual SIGHUP, SIGCONT, SIGINT, SIGKILL sequence. `kill({ signal: "SIGKILL" })` skips a program's graceful shutdown, which saves up to a few hundred milliseconds per test.
 - The TypeScript package publishes to npm as `curtaincall-cli` through the existing putitoutthere release workflow. It releases on merges that touch `packages/ts/src/**` or `packages/ts/package.json`, and its tags are `ts-v{version}`, separate from the Python `v{version}` tags.
 - `to_be_highlighted()` / `not_to_be_highlighted()` locator assertions (`toBeHighlighted()` / `notToBeHighlighted()` in TypeScript). A cell counts as highlighted when it is reverse video or has a non-default background, so tests can check which menu item is selected.
 - TypeScript port in `packages/ts` (published to npm as `curtaincall-cli`). It mirrors the Python API with camelCase names, an options object in place of keyword arguments, Promises for anything that waits, and timeouts in milliseconds. The `terminal` fixture is a vitest fixture exported from `curtaincall/vitest`. It runs on `node-pty` and `@xterm/headless`. Adds `ts-*` recipes to the `justfile` and a `TypeScript` CI workflow.

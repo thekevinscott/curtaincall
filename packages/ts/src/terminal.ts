@@ -403,18 +403,27 @@ export class Terminal {
     child.resize(cols, rows);
   }
 
-  /** Terminate the child process and stop reading its output. */
-  async kill(): Promise<void> {
+  /**
+   * Terminate the child process and stop reading its output.
+   *
+   * Sends SIGHUP, SIGCONT, SIGINT and SIGKILL in turn, waiting briefly after
+   * each. Pass `signal` to send that one first, e.g. `SIGKILL` to skip a
+   * program's graceful shutdown.
+   */
+  async kill({ signal }: { signal?: NodeJS.Signals } = {}): Promise<void> {
     this.#reader?.dispose();
     this.#reader = null;
     this.#replies?.dispose();
     this.#replies = null;
     if (this.#child !== null) {
-      for (const signal of TERMINATE_SIGNALS) {
+      const signals = signal
+        ? [signal, ...TERMINATE_SIGNALS]
+        : TERMINATE_SIGNALS;
+      for (const next of signals) {
         if (!this.isAlive) {
           break;
         }
-        this.#child.kill(signal);
+        this.#child.kill(next);
         await this.#exitedWithin(DELAY_AFTER_TERMINATE);
       }
       if (this.isAlive) {
