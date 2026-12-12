@@ -4,11 +4,17 @@ Testing library for terminal applications. A TypeScript port of the Python [curt
 
 Requirements: Node 22+, Linux or macOS (Unix PTYs), vitest for the `terminal` fixture.
 
+## Install
+
+```sh
+pnpm add -D curtaincall-cli
+```
+
 ## Quick Start
 
 ```ts
-import { expect } from "curtaincall";
-import { test } from "curtaincall/vitest";
+import { expect } from "curtaincall-cli";
+import { test } from "curtaincall-cli/vitest";
 
 test("git help", async ({ terminal }) => {
   const term = terminal("git --help");
@@ -30,8 +36,8 @@ The `terminal` fixture is a factory: `terminal(command, { rows: 30, cols: 80, en
 - Keyword arguments are one options object: `terminal("cmd", { rows: 10 })`, `toBeVisible({ timeout: 2000 })`.
 - Assertions that wait return a Promise and must be awaited. Reads and input (`getByText`, `write`, `submit`, `toSnapshot`) are synchronous.
 - Timeouts are in milliseconds: 5000 by default for locator assertions, 10000 for `wait()` and `toHaveExited()`.
-- `expect` shares its name with vitest's. Import one under an alias if a file needs both: `import { expect as expectTerminal } from "curtaincall"`.
-- The fixture is not discovered automatically. Import `test` from `curtaincall/vitest`.
+- `expect` shares its name with vitest's. Import one under an alias if a file needs both: `import { expect as expectTerminal } from "curtaincall-cli"`.
+- The fixture is not discovered automatically. Import `test` from `curtaincall-cli/vitest`.
 
 ## Development
 
