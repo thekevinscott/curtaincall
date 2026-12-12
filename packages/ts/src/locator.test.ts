@@ -3,17 +3,17 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { Locator } from "./locator.js";
+import type { Terminal } from "./terminal.js";
 import { LookupError } from "./types.js";
 
-function mockTerminal(lines: string[], cols = 80) {
+function mockTerminal(lines: string[], { cols = 80, scrollback = 0 } = {}) {
   const buffer = lines.map((line) => [...line.padEnd(cols)]);
-  return {
-    getBuffer: vi.fn(() => buffer),
+  const mock = {
+    getBuffer: () => buffer,
+    getViewableBuffer: () => buffer.slice(scrollback),
     click: vi.fn(),
-    _scrollbackLen: vi.fn(() => 0),
-    _getScreenText: vi.fn(() => ""),
-    _getCharAt: vi.fn(),
   };
+  return mock as unknown as Terminal & { click: typeof mock.click };
 }
 
 describe("locator substring match", () => {
@@ -76,7 +76,7 @@ describe("locator full match", () => {
   });
 
   it("matches with surrounding whitespace", () => {
-    const term = mockTerminal(["  Hello  "], 20);
+    const term = mockTerminal(["  Hello  "], { cols: 20 });
     const loc = new Locator(term, "Hello", { full: true });
     assert.ok(loc.isVisible());
   });
@@ -128,15 +128,13 @@ describe("locator click", () => {
   });
 
   it("converts buffer rows to viewport rows", () => {
-    const term = mockTerminal(["old", "old", "Save"]);
-    term._scrollbackLen.mockReturnValue(2);
+    const term = mockTerminal(["old", "old", "Save"], { scrollback: 2 });
     new Locator(term, "Save").click();
     assert.deepEqual(term.click.mock.calls, [[0, 0]]);
   });
 
   it("skips matches in scrollback", () => {
-    const term = mockTerminal(["Save old", "", "Save new"]);
-    term._scrollbackLen.mockReturnValue(1);
+    const term = mockTerminal(["Save old", "", "Save new"], { scrollback: 1 });
     new Locator(term, "Save").click();
     assert.deepEqual(term.click.mock.calls, [[1, 0]]);
   });
@@ -155,8 +153,7 @@ describe("locator click", () => {
   });
 
   it("raises when text has scrolled out of the viewport", () => {
-    const term = mockTerminal(["Save", "Hello"]);
-    term._scrollbackLen.mockReturnValue(1);
+    const term = mockTerminal(["Save", "Hello"], { scrollback: 1 });
     assert.throws(
       () => new Locator(term, "Save").click(),
       (err: unknown) => {

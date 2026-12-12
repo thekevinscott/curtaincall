@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe } from "vitest";
 import { expect } from "../../src/index.js";
+import { screenText } from "../../src/terminal.js";
 import { it } from "../conftest.js";
 
 describe("auto waiting", () => {
@@ -95,7 +96,7 @@ describe("terminal edge cases", () => {
     const buf = term.getBuffer();
     assert.ok(buf.length > 0);
     // The traceback should be visible
-    const text = term._getScreenText();
+    const text = screenText(term);
     assert.ok(
       text.includes("RuntimeError") || text.includes("intentional crash"),
     );
@@ -108,7 +109,7 @@ describe("terminal edge cases", () => {
     });
     await expect(term.getByText("DONE")).toBeVisible({ timeout: 10_000 });
     // The last lines before DONE should be visible in the buffer
-    const text = term._getScreenText();
+    const text = screenText(term);
     assert.ok(text.includes("DONE"));
   });
 
@@ -118,7 +119,7 @@ describe("terminal edge cases", () => {
       cols: 60,
     });
     await expect(term.getByText("UNICODE_DONE")).toBeVisible();
-    const text = term._getScreenText();
+    const text = screenText(term);
     assert.ok(text.includes("ASCII: Hello, World!"));
     assert.ok(text.includes("café"));
   });
@@ -145,7 +146,7 @@ describe("terminal edge cases", () => {
     await term.kill();
     const buf = term.getBuffer();
     assert.ok(buf.length > 0);
-    const text = term._getScreenText();
+    const text = screenText(term);
     assert.ok(text.includes("Running"));
   });
 
@@ -215,7 +216,7 @@ describe("suppress stderr", () => {
       suppressStderr: true,
     });
     await expect(term.getByText("STDERR_DONE")).toBeVisible();
-    const text = term._getScreenText();
+    const text = screenText(term);
     assert.ok(!text.includes("WARNING"));
     await expect(term.getByText("Usage: my-tool")).toBeVisible();
   });

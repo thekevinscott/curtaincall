@@ -1,7 +1,7 @@
 /** Unit tests for expect() polling, color matching, and assertion classes. */
 
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 import {
   LocatorAssertions,
   TerminalAssertions,
@@ -12,7 +12,7 @@ import {
   pollNegative,
 } from "./expect.js";
 import { Locator } from "./locator.js";
-import { type Char, Terminal } from "./terminal.js";
+import { Terminal, feed } from "./terminal.js";
 
 function rejectsWith(promise: Promise<void>, pattern?: RegExp): Promise<void> {
   return assert.rejects(promise, (err: unknown) => {
@@ -187,179 +187,151 @@ describe("pollNegative", () => {
   });
 });
 
-interface MockLocatorOptions {
-  visible?: boolean;
-  text?: string;
-  content?: string;
-  cells?: { row: number; col: number }[];
-  char?: Partial<Char>;
-  screen?: string;
-}
-
-function mockLocator({
-  visible = true,
-  text = "test",
-  content = "",
-  cells = [],
-  char = {},
-  screen = "mock screen",
-}: MockLocatorOptions = {}) {
-  return {
-    isVisible: () => visible,
-    text: () => content,
-    cells,
-    _text: text,
-    _terminal: {
-      _getScreenText: () => screen,
-      _getCharAt: () => char as Char,
-    },
-  };
-}
-
-function coloredLocator(text: string, char: Partial<Char>) {
-  return mockLocator({ text, cells: [{ row: 0, col: 0 }], char, screen: "" });
+async function locate(
+  screen: string,
+  text: string,
+): Promise<LocatorAssertions> {
+  const term = new Terminal("echo test", { rows: 5, cols: 40 });
+  await feed(term, screen);
+  return new LocatorAssertions(term.getByText(text));
 }
 
 describe("locator assertions", () => {
   it("toBeVisible passes when visible", async () => {
-    const loc = mockLocator({ visible: true });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("PRESENT", "PRESENT");
     await assertions.toBeVisible({ timeout: 500 });
   });
 
   it("toBeVisible raises when not visible", async () => {
-    const loc = mockLocator({ visible: false, text: "MISSING" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("other", "MISSING");
     await rejectsWith(assertions.toBeVisible({ timeout: 200 }), /MISSING/);
   });
 
   it("notToBeVisible passes when not visible", async () => {
-    const loc = mockLocator({ visible: false });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("other", "MISSING");
     await assertions.notToBeVisible({ timeout: 500 });
   });
 
   it("notToBeVisible raises when visible", async () => {
-    const loc = mockLocator({ visible: true, text: "PRESENT" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("PRESENT", "PRESENT");
     await rejectsWith(assertions.notToBeVisible({ timeout: 200 }), /PRESENT/);
   });
 
+  it("includes the screen in failure messages", async () => {
+    const assertions = await locate("on screen", "MISSING");
+    await rejectsWith(
+      assertions.toBeVisible({ timeout: 200 }),
+      /Screen content:\non screen/,
+    );
+  });
+
   it("toContainText passes", async () => {
-    const loc = mockLocator({ text: "Hello World", content: "Hello World" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("Hello World", "Hello World");
     await assertions.toContainText("World", { timeout: 500 });
   });
 
   it("toContainText raises on mismatch", async () => {
-    const loc = mockLocator({ text: "Hello", content: "Hello" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("Hello", "Hello");
     await rejectsWith(assertions.toContainText("NOPE", { timeout: 200 }));
   });
 
   it("toHaveFgColor passes", async () => {
-    const loc = coloredLocator("E", { fg: "red" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("\x1b[31mE\x1b[0m", "E");
     await assertions.toHaveFgColor("red", { timeout: 500 });
   });
 
   it("toHaveFgColor raises on mismatch", async () => {
-    const loc = coloredLocator("E", { fg: "red" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("\x1b[31mE\x1b[0m", "E");
     await rejectsWith(assertions.toHaveFgColor("green", { timeout: 200 }));
   });
 
   it("toHaveFgColor fails when no cells", async () => {
-    const loc = mockLocator({ text: "MISSING", screen: "" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("", "MISSING");
     await rejectsWith(assertions.toHaveFgColor("red", { timeout: 200 }));
   });
 
   it("toHaveBgColor passes", async () => {
-    const loc = coloredLocator("H", { bg: "blue" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("\x1b[44mH\x1b[0m", "H");
     await assertions.toHaveBgColor("blue", { timeout: 500 });
   });
 
   it("toHaveBgColor raises on mismatch", async () => {
-    const loc = coloredLocator("H", { bg: "blue" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("\x1b[44mH\x1b[0m", "H");
     await rejectsWith(assertions.toHaveBgColor("red", { timeout: 200 }));
   });
 
   it("toHaveBgColor fails when no cells", async () => {
-    const loc = mockLocator({ text: "MISSING", screen: "" });
-    const assertions = new LocatorAssertions(loc);
+    const assertions = await locate("", "MISSING");
     await rejectsWith(assertions.toHaveBgColor("red", { timeout: 200 }));
   });
 
   it("toBeHighlighted passes for reverse video", async () => {
-    const loc = coloredLocator("S", { reverse: true, bg: "default" });
-    await new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 });
+    const assertions = await locate("\x1b[7mS\x1b[0m", "S");
+    await assertions.toBeHighlighted({ timeout: 200 });
   });
 
   it("toBeHighlighted passes for non-default background", async () => {
-    const loc = coloredLocator("H", { reverse: false, bg: "blue" });
-    await new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 });
+    const assertions = await locate("\x1b[44mH\x1b[0m", "H");
+    await assertions.toBeHighlighted({ timeout: 200 });
   });
 
   it("toBeHighlighted raises on plain text", async () => {
-    const loc = coloredLocator("P", { reverse: false, bg: "default" });
+    const assertions = await locate("P", "P");
     await rejectsWith(
-      new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 }),
+      assertions.toBeHighlighted({ timeout: 200 }),
       /to be highlighted/,
     );
   });
 
+  it("toBeHighlighted raises when only some cells are highlighted", async () => {
+    const assertions = await locate("\x1b[7mS\x1b[0mP", "SP");
+    await rejectsWith(assertions.toBeHighlighted({ timeout: 200 }));
+  });
+
   it("toBeHighlighted fails when no cells", async () => {
-    const loc = mockLocator({ text: "MISSING", screen: "" });
-    await rejectsWith(
-      new LocatorAssertions(loc).toBeHighlighted({ timeout: 200 }),
-    );
+    const assertions = await locate("", "MISSING");
+    await rejectsWith(assertions.toBeHighlighted({ timeout: 200 }));
   });
 
   it("notToBeHighlighted passes on plain text", async () => {
-    const loc = coloredLocator("P", { reverse: false, bg: "default" });
-    await new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 });
+    const assertions = await locate("P", "P");
+    await assertions.notToBeHighlighted({ timeout: 200 });
   });
 
   it("notToBeHighlighted raises on highlighted text", async () => {
-    const loc = coloredLocator("S", { reverse: true, bg: "default" });
+    const assertions = await locate("\x1b[7mS\x1b[0m", "S");
     await rejectsWith(
-      new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 }),
+      assertions.notToBeHighlighted({ timeout: 200 }),
       /NOT to be highlighted/,
     );
   });
 
   it("notToBeHighlighted fails when no cells", async () => {
-    const loc = mockLocator({ text: "MISSING", screen: "" });
-    await rejectsWith(
-      new LocatorAssertions(loc).notToBeHighlighted({ timeout: 200 }),
-    );
+    const assertions = await locate("", "MISSING");
+    await rejectsWith(assertions.notToBeHighlighted({ timeout: 200 }));
   });
 });
 
-function mockTerminal(isAlive: boolean) {
-  return {
-    isAlive,
-    toSnapshot: () => "snapshot string",
-    _getScreenText: () => "",
-  };
+function terminalAssertions(isAlive: boolean): TerminalAssertions {
+  const term = new Terminal("echo test");
+  vi.spyOn(term, "isAlive", "get").mockReturnValue(isAlive);
+  vi.spyOn(term, "toSnapshot").mockReturnValue("snapshot string");
+  return new TerminalAssertions(term);
 }
 
 describe("terminal assertions", () => {
   it("returns snapshot", () => {
-    const assertions = new TerminalAssertions(mockTerminal(false));
+    const assertions = terminalAssertions(false);
     assert.equal(assertions.toMatchSnapshot(), "snapshot string");
   });
 
   it("toHaveExited passes when dead", async () => {
-    const assertions = new TerminalAssertions(mockTerminal(false));
+    const assertions = terminalAssertions(false);
     await assertions.toHaveExited({ timeout: 500 });
   });
 
   it("toHaveExited raises when alive", async () => {
-    const assertions = new TerminalAssertions(mockTerminal(true));
+    const assertions = terminalAssertions(true);
     await rejectsWith(
       assertions.toHaveExited({ timeout: 200 }),
       /Expected process to have exited/,

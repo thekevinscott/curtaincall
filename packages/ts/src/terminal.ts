@@ -36,7 +36,6 @@ export interface Size {
   cols: number;
 }
 
-/** @internal */
 export interface Char extends CellStyle {
   readonly data: string;
 }
@@ -97,6 +96,14 @@ function cellText(cell: IBufferCell | undefined): string {
   return chars.length > 1 ? chars.normalize("NFC") : chars;
 }
 
+// Internal seams for sibling modules. index.ts doesn't export these.
+export let feed: (
+  terminal: Terminal,
+  data: string | Uint8Array,
+) => Promise<void>;
+export let charAt: (terminal: Terminal, row: number, col: number) => Char;
+export let screenText: (terminal: Terminal) => string;
+
 /**
  * A terminal session backed by a real PTY and VT100 emulator.
  *
@@ -107,26 +114,23 @@ function cellText(cell: IBufferCell | undefined): string {
  * visible viewport is still searchable by locators.
  */
 export class Terminal {
-  /** @internal */
-  readonly _command: string;
-  /** @internal */
-  _rows: number;
-  /** @internal */
-  _cols: number;
-  /** @internal */
-  readonly _env: Record<string, string> | null;
-  /** @internal */
-  readonly _screen: XtermTerminal;
-  /** @internal */
-  _child: IPty | null = null;
-  /** @internal */
-  _running = false;
+  readonly #command: string;
+  #rows: number;
+  #cols: number;
+  readonly #env: Record<string, string> | null;
+  readonly #screen: XtermTerminal;
+  #child: IPty | null = null;
+  #reader: IDisposable | null = null;
+  #replies: IDisposable | null = null;
+  #parsed: Promise<void> = Promise.resolve();
+  #exited: Promise<void> = Promise.resolve();
+  #exit: { exitCode: number; signal?: number } | null = null;
 
-  private _reader: IDisposable | null = null;
-  private _replies: IDisposable | null = null;
-  private _parsed: Promise<void> = Promise.resolve();
-  private _exited: Promise<void> = Promise.resolve();
-  private _exit: { exitCode: number; signal?: number } | null = null;
+  static {
+    feed = (terminal, data) => terminal.#feed(data);
+    charAt = (terminal, row, col) => terminal.#charAt(row, col);
+    screenText = (terminal) => terminal.#screenText();
+  }
 
   constructor(
     command: string,
@@ -138,85 +142,81 @@ export class Terminal {
       suppressStderr = false,
     }: TerminalOptions = {},
   ) {
-    this._command = suppressStderr
+    this.#command = suppressStderr
       ? `bash -c ${quote(`${command} 2>/dev/null`)}`
       : command;
-    this._rows = rows;
-    this._cols = cols;
-    this._env = env ?? null;
-    this._screen = new Xterm({
+    this.#rows = rows;
+    this.#cols = cols;
+    this.#env = env ?? null;
+    this.#screen = new Xterm({
       rows,
       cols,
       scrollback: history,
       allowProposedApi: true,
     });
     // xterm's default width table predates emoji; pyte counts them as two cells.
-    this._screen.loadAddon(new Unicode11Addon());
-    this._screen.unicode.activeVersion = "11";
+    this.#screen.loadAddon(new Unicode11Addon());
+    this.#screen.unicode.activeVersion = "11";
   }
 
   /** Spawn the child process and start reading its output. */
   start(): void {
-    const [file, ...args] = split(this._command);
+    const [file, ...args] = split(this.#command);
     if (file === undefined) {
       throw new Error("Cannot start a Terminal with an empty command");
     }
 
     const child = spawn(file, args, {
-      rows: this._rows,
-      cols: this._cols,
+      rows: this.#rows,
+      cols: this.#cols,
       env: {
         ...process.env,
         TERM: "xterm-256color",
-        COLUMNS: String(this._cols),
-        LINES: String(this._rows),
-        ...this._env,
+        COLUMNS: String(this.#cols),
+        LINES: String(this.#rows),
+        ...this.#env,
       },
     });
-    this._child = child;
-    this._running = true;
-    this._reader = child.onData((data) => {
-      void this._feed(data);
+    this.#child = child;
+    this.#reader = child.onData((data) => {
+      void this.#feed(data);
     });
-    this._replies = this._screen.onData((data) => {
+    this.#replies = this.#screen.onData((data) => {
       if (this.isAlive) {
         child.write(data);
       }
     });
-    this._exited = new Promise((resolve) => {
+    this.#exited = new Promise((resolve) => {
       child.onExit((exit) => {
-        this._exit = exit;
+        this.#exit = exit;
         resolve();
       });
     });
   }
 
-  /**
-   * Feed output to the emulator. Resolves once it is reflected in the buffer.
-   * @internal
-   */
-  _feed(data: string | Uint8Array): Promise<void> {
+  // Resolves once the output is reflected in the buffer.
+  #feed(data: string | Uint8Array): Promise<void> {
     const parsed = new Promise<void>((resolve) => {
-      this._screen.write(data, resolve);
+      this.#screen.write(data, resolve);
     });
-    this._parsed = parsed;
+    this.#parsed = parsed;
     return parsed;
   }
 
-  private _requireChild(): IPty {
-    if (this._child === null) {
+  #requireChild(): IPty {
+    if (this.#child === null) {
       throw new Error("Terminal has not been started");
     }
-    return this._child;
+    return this.#child;
   }
 
-  private async _exitedWithin(timeout: number): Promise<boolean> {
+  async #exitedWithin(timeout: number): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(false), timeout);
     });
     try {
-      return await Promise.race([this._exited.then(() => true), timedOut]);
+      return await Promise.race([this.#exited.then(() => true), timedOut]);
     } finally {
       clearTimeout(timer);
     }
@@ -224,7 +224,7 @@ export class Terminal {
 
   /** Send raw text to the PTY. */
   write(text: string): void {
-    this._requireChild().write(text);
+    this.#requireChild().write(text);
   }
 
   /** Send text followed by Enter. */
@@ -284,9 +284,9 @@ export class Terminal {
    * tracking (e.g. `\x1b[?1000h\x1b[?1006h`) to receive the events.
    */
   click(row: number, col: number): void {
-    if (!(0 <= row && row < this._rows && 0 <= col && col < this._cols)) {
+    if (!(0 <= row && row < this.#rows && 0 <= col && col < this.#cols)) {
       throw new RangeError(
-        `Cell (${row}, ${col}) is outside the ${this._rows}x${this._cols} viewport`,
+        `Cell (${row}, ${col}) is outside the ${this.#rows}x${this.#cols} viewport`,
       );
     }
     const at = `${col + 1};${row + 1}`;
@@ -306,25 +306,25 @@ export class Terminal {
 
   /** Return the current cursor position. */
   getCursor(): CursorPosition {
-    const buffer = this._screen.buffer.active;
+    const buffer = this.#screen.buffer.active;
     return Object.freeze({ x: buffer.cursorX, y: buffer.cursorY });
   }
 
-  private _line(y: number): IBufferLine {
-    const line = this._screen.buffer.active.getLine(y);
+  #line(y: number): IBufferLine {
+    const line = this.#screen.buffer.active.getLine(y);
     if (line === undefined) {
       throw new RangeError(`Row ${y} is outside the buffer`);
     }
     return line;
   }
 
-  private _rowsFrom(start: number): string[][] {
-    const buffer = this._screen.buffer.active;
-    const cols = this._screen.cols;
+  #rowsFrom(start: number): string[][] {
+    const buffer = this.#screen.buffer.active;
+    const cols = this.#screen.cols;
     const cell = buffer.getNullCell();
     const result: string[][] = [];
     for (let y = start; y < buffer.length; y++) {
-      const line = this._line(y);
+      const line = this.#line(y);
       const row: string[] = [];
       for (let x = 0; x < cols; x++) {
         row.push(cellText(line.getCell(x, cell)));
@@ -343,31 +343,17 @@ export class Terminal {
    * top of the screen.
    */
   getBuffer(): string[][] {
-    return this._rowsFrom(0);
+    return this.#rowsFrom(0);
   }
 
   /** Return the visible viewport only (no scrollback). */
   getViewableBuffer(): string[][] {
-    return this._rowsFrom(this._scrollbackLen());
+    return this.#rowsFrom(this.#screen.buffer.active.baseY);
   }
 
-  /**
-   * Number of scrollback rows preceding the viewport in `getBuffer()`.
-   * @internal
-   */
-  _scrollbackLen(): number {
-    return this._screen.buffer.active.baseY;
-  }
-
-  /**
-   * Get the Char at a position in the full buffer coordinate system.
-   *
-   * Row 0 is the oldest scrollback line. Rows after the scrollback are
-   * viewport rows.
-   * @internal
-   */
-  _getCharAt(row: number, col: number): Char {
-    const cell: IBufferCell | undefined = this._line(row).getCell(col);
+  // Row 0 is the oldest scrollback line, as in getBuffer().
+  #charAt(row: number, col: number): Char {
+    const cell: IBufferCell | undefined = this.#line(row).getCell(col);
     if (cell === undefined) {
       throw new RangeError(`Column ${col} is outside the buffer`);
     }
@@ -384,7 +370,7 @@ export class Terminal {
 
   /** Whether the child process is still running. */
   get isAlive(): boolean {
-    return this._child !== null && this._exit === null;
+    return this.#child !== null && this.#exit === null;
   }
 
   /**
@@ -393,8 +379,8 @@ export class Terminal {
    * Throws TimeoutError if the process doesn't exit within `timeout` milliseconds.
    */
   async wait({ timeout = 10_000 }: WaitOptions = {}): Promise<number | null> {
-    this._requireChild();
-    if (!(await this._exitedWithin(timeout))) {
+    this.#requireChild();
+    if (!(await this.#exitedWithin(timeout))) {
       throw new TimeoutError(`Process did not exit within ${timeout}ms`);
     }
     return this.exitCode;
@@ -402,50 +388,48 @@ export class Terminal {
 
   /** The exit code of the child process, or null if still running. */
   get exitCode(): number | null {
-    if (this._exit === null || this._exit.signal) {
+    if (this.#exit === null || this.#exit.signal) {
       return null;
     }
-    return this._exit.exitCode;
+    return this.#exit.exitCode;
   }
 
   /** Resize the terminal. */
   setSize({ rows, cols }: Size): void {
-    const child = this._requireChild();
-    this._rows = rows;
-    this._cols = cols;
-    this._screen.resize(cols, rows);
+    const child = this.#requireChild();
+    this.#rows = rows;
+    this.#cols = cols;
+    this.#screen.resize(cols, rows);
     child.resize(cols, rows);
   }
 
   /** Terminate the child process and stop reading its output. */
   async kill(): Promise<void> {
-    this._running = false;
-    this._reader?.dispose();
-    this._reader = null;
-    this._replies?.dispose();
-    this._replies = null;
-    if (this._child !== null) {
+    this.#reader?.dispose();
+    this.#reader = null;
+    this.#replies?.dispose();
+    this.#replies = null;
+    if (this.#child !== null) {
       for (const signal of TERMINATE_SIGNALS) {
         if (!this.isAlive) {
           break;
         }
-        this._child.kill(signal);
-        await this._exitedWithin(DELAY_AFTER_TERMINATE);
+        this.#child.kill(signal);
+        await this.#exitedWithin(DELAY_AFTER_TERMINATE);
       }
       if (this.isAlive) {
-        await this._exitedWithin(REAP_TIMEOUT);
+        await this.#exitedWithin(REAP_TIMEOUT);
       }
     }
-    await this._parsed;
+    await this.#parsed;
   }
 
   /** Render the current screen as a box-drawn snapshot string. */
   toSnapshot(): string {
-    return renderSnapshot(this);
+    return renderSnapshot(this.getViewableBuffer(), this.#screen.cols);
   }
 
-  /** Return the full buffer content (scrollback + viewport) as a string. */
-  _getScreenText(): string {
+  #screenText(): string {
     return this.getBuffer()
       .map((row) => rstrip(row.join("")))
       .join("\n");

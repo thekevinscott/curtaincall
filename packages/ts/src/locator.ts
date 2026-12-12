@@ -16,10 +16,11 @@ export interface LocatorOptions {
   full?: boolean;
 }
 
-type LocatorTerminal = Pick<
-  Terminal,
-  "getBuffer" | "click" | "_scrollbackLen" | "_getScreenText" | "_getCharAt"
->;
+// Internal seam for expect.ts. index.ts doesn't export it.
+export let locatorTarget: (locator: Locator) => {
+  terminal: Terminal;
+  text: string | RegExp;
+};
 
 function cell(row: number, col: number): CellMatch {
   return Object.freeze({ row, col });
@@ -37,51 +38,51 @@ function withFlags(pattern: RegExp, source: string, global: boolean): RegExp {
  * are accessed or the locator is passed to `expect()`.
  */
 export class Locator {
-  /** @internal */
-  readonly _terminal: LocatorTerminal;
-  /** @internal */
-  readonly _text: string | RegExp;
-  /** @internal */
-  readonly _full: boolean;
+  readonly #terminal: Terminal;
+  readonly #text: string | RegExp;
+  readonly #full: boolean;
+
+  static {
+    locatorTarget = (locator) => ({
+      terminal: locator.#terminal,
+      text: locator.#text,
+    });
+  }
 
   constructor(
-    terminal: LocatorTerminal,
+    terminal: Terminal,
     text: string | RegExp,
     { full = false }: LocatorOptions = {},
   ) {
-    this._terminal = terminal;
-    this._text = text;
-    this._full = full;
+    this.#terminal = terminal;
+    this.#text = text;
+    this.#full = full;
   }
 
   /** Find all matching cell positions on the screen. */
   get cells(): CellMatch[] {
-    const buffer = this._terminal.getBuffer();
+    const buffer = this.#terminal.getBuffer();
     const matches: CellMatch[] = [];
 
     buffer.forEach((row, rowIdx) => {
       const line = row.join("");
-      if (this._full) {
-        this._matchFullLine(line, rowIdx, matches);
+      if (this.#full) {
+        this.#matchFullLine(line, rowIdx, matches);
       } else {
-        this._matchSubstring(line, rowIdx, matches);
+        this.#matchSubstring(line, rowIdx, matches);
       }
     });
 
     return matches;
   }
 
-  private _matchFullLine(
-    line: string,
-    rowIdx: number,
-    matches: CellMatch[],
-  ): void {
+  #matchFullLine(line: string, rowIdx: number, matches: CellMatch[]): void {
     const stripped = strip(line);
     const offset = codePointLength(line) - codePointLength(lstrip(line));
     const matched =
-      this._text instanceof RegExp
-        ? this._fullMatch(stripped) !== null
-        : stripped === this._text;
+      this.#text instanceof RegExp
+        ? this.#fullMatch(stripped) !== null
+        : stripped === this.#text;
 
     if (matched) {
       for (let colIdx = 0; colIdx < codePointLength(stripped); colIdx++) {
@@ -90,11 +91,7 @@ export class Locator {
     }
   }
 
-  private _matchSubstring(
-    line: string,
-    rowIdx: number,
-    matches: CellMatch[],
-  ): void {
+  #matchSubstring(line: string, rowIdx: number, matches: CellMatch[]): void {
     const push = (index: number, matched: string) => {
       const start = codePointLength(line.slice(0, index));
       for (let colIdx = 0; colIdx < codePointLength(matched); colIdx++) {
@@ -102,26 +99,26 @@ export class Locator {
       }
     };
 
-    if (this._text instanceof RegExp) {
-      const pattern = withFlags(this._text, this._text.source, true);
+    if (this.#text instanceof RegExp) {
+      const pattern = withFlags(this.#text, this.#text.source, true);
       for (const m of line.matchAll(pattern)) {
         push(m.index, m[0]);
       }
     } else {
       let start = 0;
       while (true) {
-        const idx = line.indexOf(this._text, start);
+        const idx = line.indexOf(this.#text, start);
         if (idx === -1 || idx >= line.length) {
           break;
         }
-        push(idx, this._text);
+        push(idx, this.#text);
         start = idx + ((line.codePointAt(idx) ?? 0) > 0xffff ? 2 : 1);
       }
     }
   }
 
-  private _fullMatch(stripped: string): string | null {
-    const pattern = this._text as RegExp;
+  #fullMatch(stripped: string): string | null {
+    const pattern = this.#text as RegExp;
     const anchored = withFlags(pattern, `^(?:${pattern.source})$`, false);
     return anchored.exec(stripped)?.[0] ?? null;
   }
@@ -140,7 +137,9 @@ export class Locator {
    */
   click(): void {
     const cells = this.cells;
-    const scrollback = this._terminal._scrollbackLen();
+    const scrollback =
+      this.#terminal.getBuffer().length -
+      this.#terminal.getViewableBuffer().length;
     const visible = cells.filter((c) => c.row >= scrollback);
     const first = visible[0];
     if (first === undefined) {
@@ -149,20 +148,20 @@ export class Locator {
           ? "has scrolled out of the viewport"
           : "is not on screen";
       throw new LookupError(
-        `Cannot click ${inspect(this._text)}: text ${where}`,
+        `Cannot click ${inspect(this.#text)}: text ${where}`,
       );
     }
-    this._terminal.click(first.row - scrollback, first.col);
+    this.#terminal.click(first.row - scrollback, first.col);
   }
 
   /** Return the matched text content. */
   text(): string {
-    if (this._text instanceof RegExp) {
-      const search = withFlags(this._text, this._text.source, false);
-      for (const row of this._terminal.getBuffer()) {
+    if (this.#text instanceof RegExp) {
+      const search = withFlags(this.#text, this.#text.source, false);
+      for (const row of this.#terminal.getBuffer()) {
         const line = row.join("");
-        const matched = this._full
-          ? this._fullMatch(strip(line))
+        const matched = this.#full
+          ? this.#fullMatch(strip(line))
           : (search.exec(line)?.[0] ?? null);
         if (matched !== null) {
           return matched;
@@ -170,6 +169,6 @@ export class Locator {
       }
       return "";
     }
-    return this._text;
+    return this.#text;
   }
 }

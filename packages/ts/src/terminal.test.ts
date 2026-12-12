@@ -1,13 +1,12 @@
 /** Unit tests for Terminal class (mocked PTY). */
 
 import assert from "node:assert/strict";
-import xtermHeadless from "@xterm/headless";
 import type { IPty } from "node-pty";
 import { spawn } from "node-pty";
 import { beforeEach, describe, it, vi } from "vitest";
 import * as ansi from "./ansi.js";
 import { Locator } from "./locator.js";
-import { Terminal } from "./terminal.js";
+import { Terminal, charAt, feed, screenText } from "./terminal.js";
 import { TimeoutError } from "./types.js";
 
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
@@ -64,7 +63,7 @@ function started(rows = 5, cols = 20): { term: Terminal; child: FakePty } {
 
 async function feedLines(term: Terminal, count: number): Promise<void> {
   for (let i = 0; i < count; i++) {
-    await term._feed(`line-${i}\r\n`);
+    await feed(term, `line-${i}\r\n`);
   }
 }
 
@@ -72,55 +71,43 @@ beforeEach(() => {
   mockSpawn.mockReset();
 });
 
+function spawned(term: Terminal) {
+  fakePty();
+  term.start();
+  const [file, args, options] = mockSpawn.mock.calls[0] ?? [];
+  return { file, args, env: options?.env };
+}
+
 describe("terminal init", () => {
   it("sets dimensions", () => {
     const term = makeTerminal(24, 80);
-    assert.equal(term._rows, 24);
-    assert.equal(term._cols, 80);
-  });
-
-  it("creates headless xterm screen", () => {
-    const term = makeTerminal(10, 40);
-    assert.ok(term._screen instanceof xtermHeadless.Terminal);
-    assert.equal(term._screen.rows, 10);
-    assert.equal(term._screen.cols, 40);
+    const buffer = term.getViewableBuffer();
+    assert.equal(buffer.length, 24);
+    assert.ok(buffer.every((row) => row.length === 80));
   });
 
   it("starts not running", () => {
     const term = makeTerminal();
-    assert.equal(term._running, false);
-    assert.equal(term._child, null);
+    assert.equal(term.isAlive, false);
   });
 
-  it("stores command", () => {
-    const term = new Terminal("my command");
-    assert.equal(term._command, "my command");
+  it("runs the command as given", () => {
+    const { file, args } = spawned(new Terminal("my-tool --help"));
+    assert.equal(file, "my-tool");
+    assert.deepEqual(args, ["--help"]);
   });
 
-  it("stores env", () => {
-    const term = new Terminal("echo", { env: { FOO: "bar" } });
-    assert.deepEqual(term._env, { FOO: "bar" });
+  it("passes env to the child", () => {
+    const { env } = spawned(new Terminal("echo", { env: { FOO: "bar" } }));
+    assert.equal(env?.FOO, "bar");
   });
 
-  it("defaults env to null", () => {
-    const term = new Terminal("echo");
-    assert.equal(term._env, null);
-  });
-
-  it("stores command with suppressStderr", () => {
-    const term = new Terminal("my-tool --help", { suppressStderr: true });
-    assert.ok(term._command.includes("2>/dev/null"));
-    assert.ok(term._command.includes("my-tool --help"));
-  });
-
-  it("wraps in bash for suppressStderr", () => {
-    const term = new Terminal("my-tool --help", { suppressStderr: true });
-    assert.ok(term._command.startsWith("bash -c "));
-  });
-
-  it("leaves command unchanged without suppressStderr", () => {
-    const term = new Terminal("my-tool --help");
-    assert.equal(term._command, "my-tool --help");
+  it("wraps in bash to suppress stderr", () => {
+    const { file, args } = spawned(
+      new Terminal("my-tool --help", { suppressStderr: true }),
+    );
+    assert.equal(file, "bash");
+    assert.deepEqual(args, ["-c", "my-tool --help 2>/dev/null"]);
   });
 
   // Node is single-threaded: there is no reader thread and no lock to test.
@@ -139,7 +126,7 @@ describe("terminal start", () => {
     assert.deepEqual(args, ["test"]);
     assert.equal(options?.rows, 10);
     assert.equal(options?.cols, 40);
-    assert.equal(term._running, true);
+    assert.equal(term.isAlive, true);
   });
 
   it("splits a quoted command like a shell would", () => {
@@ -250,24 +237,28 @@ describe("terminal getByText", () => {
     assert.ok(loc instanceof Locator);
   });
 
-  it("passes full flag", () => {
+  it("passes full flag", async () => {
     const term = makeTerminal();
+    await feed(term, "hello world\r\nhello");
     const loc = term.getByText("hello", { full: true });
-    assert.equal(loc._full, true);
+    assert.deepEqual(
+      loc.cells.map((c) => c.row),
+      [1, 1, 1, 1, 1],
+    );
   });
 
-  it("accepts regex", () => {
-    const pattern = /hello \w+/;
+  it("accepts regex", async () => {
     const term = makeTerminal();
-    const loc = term.getByText(pattern);
-    assert.equal(loc._text, pattern);
+    await feed(term, "say hello world");
+    const loc = term.getByText(/hello \w+/);
+    assert.equal(loc.text(), "hello world");
   });
 });
 
 describe("terminal getCursor", () => {
   it("returns cursor position", async () => {
     const term = makeTerminal();
-    await term._feed("\x1b[4;6H");
+    await feed(term, "\x1b[4;6H");
     const pos = term.getCursor();
     assert.deepEqual(pos, { x: 5, y: 3 });
   });
@@ -293,7 +284,7 @@ describe("terminal getBuffer", () => {
 
   it("reads screen content", async () => {
     const term = makeTerminal(3, 10);
-    await term._feed("Hello");
+    await feed(term, "Hello");
     const buf = term.getBuffer();
     const line = buf[0]?.join("");
     assert.ok(line?.startsWith("Hello"));
@@ -316,9 +307,9 @@ describe("terminal getBuffer", () => {
 describe("terminal combining characters", () => {
   it("composes a base character and its combining mark", async () => {
     const term = makeTerminal(3, 10);
-    await term._feed("e\u0301x");
-    assert.equal(term._getScreenText().split("\n")[0], "\u00e9x");
-    assert.equal(term._getCharAt(0, 0).data, "\u00e9");
+    await feed(term, "e\u0301x");
+    assert.equal(screenText(term).split("\n")[0], "\u00e9x");
+    assert.equal(charAt(term, 0, 0).data, "\u00e9");
   });
 });
 
@@ -338,24 +329,11 @@ describe("terminal getViewableBuffer", () => {
   });
 });
 
-describe("terminal scrollbackLen", () => {
-  it("is zero without scrollback", () => {
-    const term = makeTerminal(3, 10);
-    assert.equal(term._scrollbackLen(), 0);
-  });
-
-  it("counts rows scrolled off the viewport", async () => {
-    const term = makeTerminal(3, 10);
-    await feedLines(term, 6);
-    assert.equal(term._scrollbackLen(), term.getBuffer().length - 3);
-  });
-});
-
 describe("terminal getCharAt", () => {
   it("reads viewport char", async () => {
     const term = makeTerminal(3, 10);
-    await term._feed("Hello");
-    const char = term._getCharAt(0, 0);
+    await feed(term, "Hello");
+    const char = charAt(term, 0, 0);
     assert.equal(char.data, "H");
   });
 
@@ -363,8 +341,8 @@ describe("terminal getCharAt", () => {
     const term = makeTerminal(3, 10);
     await feedLines(term, 6);
     // Row 0 should be scrollback line "line-0"
-    assert.equal(term._getCharAt(0, 0).data, "l");
-    assert.equal(term._getCharAt(0, 5).data, "0");
+    assert.equal(charAt(term, 0, 0).data, "l");
+    assert.equal(charAt(term, 0, 5).data, "0");
   });
 });
 
@@ -373,14 +351,14 @@ describe("terminal getCharAt", () => {
 describe("terminal getCharAt styles", () => {
   async function styled(sgr: string) {
     const term = makeTerminal(3, 10);
-    await term._feed(`\x1b[${sgr}mX\x1b[0m`);
-    return term._getCharAt(0, 0);
+    await feed(term, `\x1b[${sgr}mX\x1b[0m`);
+    return charAt(term, 0, 0);
   }
 
   it("reports default colours and no flags for plain text", async () => {
     const term = makeTerminal(3, 10);
-    await term._feed("X");
-    assert.deepEqual(term._getCharAt(0, 0), {
+    await feed(term, "X");
+    assert.deepEqual(charAt(term, 0, 0), {
       data: "X",
       fg: "default",
       bg: "default",
@@ -496,22 +474,14 @@ describe("terminal setSize", () => {
   it("resizes screen and pty", () => {
     const { term, child } = started(10, 40);
     term.setSize({ rows: 20, cols: 100 });
-    assert.equal(term._rows, 20);
-    assert.equal(term._cols, 100);
-    assert.equal(term._screen.rows, 20);
-    assert.equal(term._screen.cols, 100);
+    const buffer = term.getViewableBuffer();
+    assert.equal(buffer.length, 20);
+    assert.ok(buffer.every((row) => row.length === 100));
     assert.deepEqual(child.resize.mock.calls, [[100, 20]]);
   });
 });
 
 describe("terminal kill", () => {
-  it("stops running flag", async () => {
-    const { term, child } = started();
-    child.emitExit(0);
-    await term.kill();
-    assert.equal(term._running, false);
-  });
-
   it("terminates alive child", async () => {
     const { term, child } = started();
     child.kill.mockImplementation(() => child.emitExit(0, 1));
@@ -545,7 +515,6 @@ describe("terminal kill", () => {
 
   it("handles no child", async () => {
     const term = makeTerminal();
-    term._running = true;
     await term.kill(); // should not raise
   });
 
@@ -560,7 +529,7 @@ describe("terminal kill", () => {
 describe("terminal emulator replies", () => {
   it("forwards the answer to a device attributes query", async () => {
     const { term, child } = started();
-    await term._feed("\x1b[c");
+    await feed(term, "\x1b[c");
     assert.ok(
       child.write.mock.calls.some(([data]) => data.startsWith("\x1b[?")),
     );
@@ -570,7 +539,7 @@ describe("terminal emulator replies", () => {
     const { term, child } = started();
     child.emitExit(0);
     await term.kill();
-    await term._feed("\x1b[c");
+    await feed(term, "\x1b[c");
     assert.equal(child.write.mock.calls.length, 0);
   });
 });
@@ -586,7 +555,8 @@ describe("terminal toSnapshot", () => {
   // Expected string is the output of Python's render_snapshot for the same bytes.
   it("is byte identical to the python snapshot", async () => {
     const term = makeTerminal(3, 12);
-    await term._feed(
+    await feed(
+      term,
       "Hello\r\n\u4f60\u597d caf\u00e9 \x1b[31mred\x1b[0m\r\n\u{1F600} end",
     );
     assert.equal(
@@ -605,15 +575,15 @@ describe("terminal toSnapshot", () => {
 describe("terminal getScreenText", () => {
   it("returns string of buffer", async () => {
     const term = makeTerminal(2, 10);
-    await term._feed("Hello");
-    const text = term._getScreenText();
+    await feed(term, "Hello");
+    const text = screenText(term);
     assert.ok(text.includes("Hello"));
   });
 
   it("strips trailing whitespace per row", async () => {
     const term = makeTerminal(2, 20);
-    await term._feed("Hi");
-    const text = term._getScreenText();
+    await feed(term, "Hi");
+    const text = screenText(term);
     const lines = text.split("\n");
     assert.equal(lines[0], "Hi");
   });
@@ -623,9 +593,9 @@ describe("terminal reader", () => {
   it("feeds data to stream", async () => {
     const { term, child } = started(3, 10);
     child.emitData("Hi");
-    await term._feed("");
+    await feed(term, "");
 
-    assert.ok(term._getScreenText().includes("Hi"));
+    assert.ok(screenText(term).includes("Hi"));
   });
 
   // Output arrives as events; there is no read call that can time out.
@@ -636,17 +606,17 @@ describe("terminal reader", () => {
     child.emitExit(0);
     await term.kill();
     child.emitData("late");
-    await term._feed("");
+    await feed(term, "");
 
-    assert.ok(!term._getScreenText().includes("late"));
+    assert.ok(!screenText(term).includes("late"));
   });
 
   it("skips empty data", async () => {
     const { term, child } = started(3, 10);
     child.emitData("");
     child.emitData("X");
-    await term._feed("");
+    await feed(term, "");
 
-    assert.ok(term._getScreenText().includes("X"));
+    assert.ok(screenText(term).includes("X"));
   });
 });

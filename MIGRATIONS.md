@@ -55,4 +55,33 @@ Run `uv run pytest --curtaincall-check` in your project. Expected output:
 
 ## Unreleased
 
-_No breaking changes yet._
+### Summary
+
+TypeScript (`curtaincall-cli`) only. The underscore members of `Terminal`, `Locator`, `LocatorAssertions` and `TerminalAssertions` are now JavaScript `#private` fields. They were never part of the API, but because they were reachable, test suites came to depend on them. From this release they can't be read, called or overridden from outside the class. Every use we know of has a public replacement, listed below. The Python package is unchanged.
+
+### Required changes
+
+| What | Before | After |
+| ---- | ------ | ----- |
+| Check whether text is highlighted | `term._getCharAt(row, col).reverse` | `await expect(term.getByText("Save")).toBeHighlighted()` / `.notToBeHighlighted()` |
+| Check a cell's colour | `term._getCharAt(row, col).fg === "ff6b80"` | `await expect(term.getByText("Done")).toHaveFgColor("ff6b80")` (also `toHaveBgColor`) |
+| Read the screen as text | `term._getScreenText()`, or joining `_getCharAt(...).data` across a row | `term.getBuffer()` / `term.getViewableBuffer()`, or `term.getByText(...).text()` |
+| Viewport size | `term._rows`, `term._cols` | `term.getViewableBuffer().length` and `term.getViewableBuffer()[0].length` |
+| Scrollback length | `term._scrollbackLen()` | `term.getBuffer().length - term.getViewableBuffer().length` |
+| Stop the program | `term._child.kill("SIGKILL")` | `await term.kill()` |
+| Answer terminal queries (DA1, cursor position) | `term._screen.onData((d) => term._child.write(d))` | Remove it. `start()` now forwards the emulator's replies itself. |
+| Locator search text | `locator._text`, `locator._full` | Keep the value you passed to `getByText()`. |
+| Wait for a key press to move a selection | Polling `_getCharAt` across `_rows` × `_cols` for reverse video | Press the key, then `await expect(term.getByText(target)).toBeHighlighted()`. |
+
+### Deprecations removed
+
+_None._
+
+### Behavior changes without code changes
+
+- `await term.kill()` sends SIGHUP, SIGCONT, SIGINT and SIGKILL in order and waits up to 100ms after each one. A program that handles SIGHUP gracefully takes longer to stop than with a direct `_child.kill("SIGKILL")`, which used to be possible.
+
+### Verification
+
+Run your type checker. Any remaining `term._x` access fails with `Property '_x' does not exist on type 'Terminal'`. At runtime, `Object.getOwnPropertyNames(term).filter((n) => n.startsWith("_"))` returns `[]`.
+
