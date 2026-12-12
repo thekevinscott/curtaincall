@@ -11,3 +11,10 @@ path       = "."
 globs      = ["src/**", "pyproject.toml"]
 build      = "hatch"
 tag_format = "v{version}"
+
+[[package]]
+name       = "curtaincall-cli"
+kind       = "npm"
+path       = "packages/ts"
+globs      = ["packages/ts/src/**", "packages/ts/package.json"]
+tag_format = "ts-v{version}"

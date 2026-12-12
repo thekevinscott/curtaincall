@@ -1,9 +1,13 @@
 {
-  "name": "curtaincall",
+  "name": "curtaincall-cli",
   "version": "0.0.1",
   "description": "Testing library for terminal applications",
   "license": "MIT",
-  "repository": "https://github.com/thekevinscott/curtaincall",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thekevinscott/curtaincall.git",
+    "directory": "packages/ts"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
