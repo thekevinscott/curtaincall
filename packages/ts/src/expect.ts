@@ -3,8 +3,8 @@
 import { AssertionError } from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
-import { Locator } from "./locator.js";
-import { Terminal } from "./terminal.js";
+import { Locator, locatorTarget } from "./locator.js";
+import { Terminal, charAt, screenText } from "./terminal.js";
 import type { CellStyle } from "./types.js";
 
 export interface TimeoutOptions {
@@ -88,54 +88,46 @@ export function pollNegative(
   return pollUntil(checkFn, false, options);
 }
 
-type AssertedLocator = Pick<Locator, "isVisible" | "cells" | "text"> & {
-  readonly _text: string | RegExp;
-  readonly _terminal: Pick<Terminal, "_getScreenText" | "_getCharAt">;
-};
-
-type AssertedTerminal = Pick<
-  Terminal,
-  "isAlive" | "toSnapshot" | "_getScreenText"
->;
-
 /** Assertions on a Locator with auto-waiting. */
 export class LocatorAssertions {
-  private readonly _locator: AssertedLocator;
+  readonly #locator: Locator;
+  readonly #terminal: Terminal;
+  readonly #text: string | RegExp;
 
-  constructor(locator: AssertedLocator) {
-    this._locator = locator;
+  constructor(locator: Locator) {
+    this.#locator = locator;
+    ({ terminal: this.#terminal, text: this.#text } = locatorTarget(locator));
   }
 
-  private _screenFn = (): string => this._locator._terminal._getScreenText();
+  #screenFn = (): string => screenText(this.#terminal);
 
   /** Assert the locator's text is visible on screen. */
   toBeVisible({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
-    return poll(() => this._locator.isVisible(), {
+    return poll(() => this.#locator.isVisible(), {
       timeout,
-      failureMessage: `Expected text to be visible: ${inspect(this._locator._text)}`,
-      screenFn: this._screenFn,
+      failureMessage: `Expected text to be visible: ${inspect(this.#text)}`,
+      screenFn: this.#screenFn,
     });
   }
 
   /** Assert the locator's text is NOT visible on screen. */
   notToBeVisible({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
-    return pollNegative(() => this._locator.isVisible(), {
+    return pollNegative(() => this.#locator.isVisible(), {
       timeout,
-      failureMessage: `Expected text NOT to be visible: ${inspect(this._locator._text)}`,
-      screenFn: this._screenFn,
+      failureMessage: `Expected text NOT to be visible: ${inspect(this.#text)}`,
+      screenFn: this.#screenFn,
     });
   }
 
-  private _pollCells(
+  #pollCells(
     predicate: (char: CellStyle) => boolean,
     expectation: string,
     every: boolean,
     timeout: number,
   ): Promise<void> {
     const check = (): boolean => {
-      const terminal = this._locator._terminal;
-      const results = this._locator.cells.map((cell) =>
-        predicate(terminal._getCharAt(cell.row, cell.col)),
+      const results = this.#locator.cells.map((cell) =>
+        predicate(charAt(this.#terminal, cell.row, cell.col)),
       );
       return (
         results.length > 0 &&
@@ -145,8 +137,8 @@ export class LocatorAssertions {
 
     return poll(check, {
       timeout,
-      failureMessage: `Expected text ${inspect(this._locator._text)} ${expectation}`,
-      screenFn: this._screenFn,
+      failureMessage: `Expected text ${inspect(this.#text)} ${expectation}`,
+      screenFn: this.#screenFn,
     });
   }
 
@@ -155,7 +147,7 @@ export class LocatorAssertions {
     color: string,
     { timeout = 5000 }: TimeoutOptions = {},
   ): Promise<void> {
-    return this._pollCells(
+    return this.#pollCells(
       (char) => colorMatches(char.fg, color),
       `to have fg color ${inspect(color)}`,
       true,
@@ -168,7 +160,7 @@ export class LocatorAssertions {
     color: string,
     { timeout = 5000 }: TimeoutOptions = {},
   ): Promise<void> {
-    return this._pollCells(
+    return this.#pollCells(
       (char) => colorMatches(char.bg, color),
       `to have bg color ${inspect(color)}`,
       true,
@@ -178,12 +170,12 @@ export class LocatorAssertions {
 
   /** Assert every matched cell is reverse video or has a non-default background. */
   toBeHighlighted({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
-    return this._pollCells(isHighlighted, "to be highlighted", true, timeout);
+    return this.#pollCells(isHighlighted, "to be highlighted", true, timeout);
   }
 
   /** Assert the matched text is on screen and no cell of it is highlighted. */
   notToBeHighlighted({ timeout = 5000 }: TimeoutOptions = {}): Promise<void> {
-    return this._pollCells(
+    return this.#pollCells(
       isHighlighted,
       "NOT to be highlighted",
       false,
@@ -196,34 +188,34 @@ export class LocatorAssertions {
     text: string,
     { timeout = 5000 }: TimeoutOptions = {},
   ): Promise<void> {
-    return poll(() => this._locator.text().includes(text), {
+    return poll(() => this.#locator.text().includes(text), {
       timeout,
       failureMessage: `Expected locator to contain text ${inspect(text)}`,
-      screenFn: this._screenFn,
+      screenFn: this.#screenFn,
     });
   }
 }
 
 /** Assertions on a Terminal with auto-waiting. */
 export class TerminalAssertions {
-  private readonly _terminal: AssertedTerminal;
+  readonly #terminal: Terminal;
 
-  constructor(terminal: AssertedTerminal) {
-    this._terminal = terminal;
+  constructor(terminal: Terminal) {
+    this.#terminal = terminal;
   }
 
   /** Assert that the terminal's process has exited. */
   toHaveExited({ timeout = 10_000 }: TimeoutOptions = {}): Promise<void> {
-    return poll(() => !this._terminal.isAlive, {
+    return poll(() => !this.#terminal.isAlive, {
       timeout,
       failureMessage: "Expected process to have exited",
-      screenFn: () => this._terminal._getScreenText(),
+      screenFn: () => screenText(this.#terminal),
     });
   }
 
   /** Return the terminal snapshot for comparison. */
   toMatchSnapshot(): string {
-    return this._terminal.toSnapshot();
+    return this.#terminal.toSnapshot();
   }
 }
 
