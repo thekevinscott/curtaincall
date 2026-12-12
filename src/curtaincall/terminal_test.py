@@ -530,6 +530,22 @@ def describe_terminal_kill():
         mock_thread.join.assert_called_once_with(timeout=2.0)
 
 
+def describe_terminal_emulator_replies():
+
+    def it_forwards_the_answer_to_a_device_attributes_query():
+        term = _make_terminal()
+        term._running = True
+        term._child = MagicMock()
+        term._stream.feed(b"\x1b[c")
+        term._child.send.assert_called_once_with(b"\x1b[?6c")
+
+    def it_drops_replies_once_stopped():
+        term = _make_terminal()
+        term._child = MagicMock()
+        term._stream.feed(b"\x1b[c")
+        term._child.send.assert_not_called()
+
+
 def describe_terminal_to_snapshot():
 
     def it_returns_string():

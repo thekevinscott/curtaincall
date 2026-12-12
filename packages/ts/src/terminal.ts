@@ -123,6 +123,7 @@ export class Terminal {
   _running = false;
 
   private _reader: IDisposable | null = null;
+  private _replies: IDisposable | null = null;
   private _parsed: Promise<void> = Promise.resolve();
   private _exited: Promise<void> = Promise.resolve();
   private _exit: { exitCode: number; signal?: number } | null = null;
@@ -176,6 +177,11 @@ export class Terminal {
     this._running = true;
     this._reader = child.onData((data) => {
       void this._feed(data);
+    });
+    this._replies = this._screen.onData((data) => {
+      if (this.isAlive) {
+        child.write(data);
+      }
     });
     this._exited = new Promise((resolve) => {
       child.onExit((exit) => {
@@ -416,6 +422,8 @@ export class Terminal {
     this._running = false;
     this._reader?.dispose();
     this._reader = null;
+    this._replies?.dispose();
+    this._replies = null;
     if (this._child !== null) {
       for (const signal of TERMINATE_SIGNALS) {
         if (!this.isAlive) {

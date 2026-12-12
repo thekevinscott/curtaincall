@@ -41,6 +41,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Fixed
 
+- `Terminal` now sends the emulator's replies to terminal queries back to the program, as a real terminal does. A program that asks for device attributes (`ESC[c`) or the cursor position no longer waits for an answer that never comes. Python and TypeScript.
 - Intermittent `isalive() encountered condition where "terminated" is 0, but there was no child process` errors. The reader thread and the caller could both call pexpect's `isalive()` (which calls `waitpid()`) at the same time; `Terminal` now serializes every call that can reap the child.
 - Output a process wrote just before exiting could be lost, so a locator for its last line failed with "Process exited". pexpect can report EOF before those bytes reach the pty; the reader now reads the pty until it is empty before stopping.
 - Locator waits (`to_be_visible()`, `not_to_be_visible()`, `to_contain_text()`, and the color assertions) now fail as soon as the process under test exits, instead of polling until the timeout. The error includes the exit code (or killing signal) and the last screen. Output the process wrote before exiting is still read first, so text that appeared before exit still passes.

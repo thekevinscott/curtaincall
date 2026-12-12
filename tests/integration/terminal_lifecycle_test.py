@@ -17,6 +17,10 @@ def describe_terminal_lifecycle():
         term.kill()
         assert not term._child.isalive()
 
+    def it_answers_terminal_queries(terminal, fixture_cmd):
+        term = terminal(fixture_cmd("device_attributes.py"))
+        expect(term.get_by_text("DA1 answered")).to_be_visible()
+
     def it_respects_custom_dimensions(terminal, fixture_cmd):
         term = terminal(fixture_cmd("hello.py"), rows=24, cols=40)
         expect(term.get_by_text("Hello, World!")).to_be_visible()

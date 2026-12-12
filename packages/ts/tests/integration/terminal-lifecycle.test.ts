@@ -18,6 +18,11 @@ describe("terminal lifecycle", () => {
     assert.equal(term.isAlive, false);
   });
 
+  it("answers terminal queries", async ({ terminal, fixtureCmd }) => {
+    const term = terminal(fixtureCmd("device_attributes.py"));
+    await expect(term.getByText("DA1 answered")).toBeVisible();
+  });
+
   it("respects custom dimensions", async ({ terminal, fixtureCmd }) => {
     const term = terminal(fixtureCmd("hello.py"), { rows: 24, cols: 40 });
     await expect(term.getByText("Hello, World!")).toBeVisible();
