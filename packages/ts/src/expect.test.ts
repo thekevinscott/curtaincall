@@ -147,6 +147,24 @@ describe("poll", () => {
     await poll(check, { timeout: 2000, interval: 10 });
     assert.ok(state.count >= 2);
   });
+
+  it("stops at the deadline instead of sleeping a full interval", async () => {
+    const start = performance.now();
+    await assert.rejects(poll(() => false, { timeout: 10, interval: 1000 }));
+    assert.ok(performance.now() - start < 500);
+  });
+
+  it("checks once more at the deadline", async () => {
+    let count = 0;
+    await poll(() => ++count >= 2, { timeout: 20, interval: 1000 });
+    assert.equal(count, 2);
+  });
+
+  it("checks once when the timeout is zero", async () => {
+    let count = 0;
+    await poll(() => ++count >= 1, { timeout: 0 });
+    assert.equal(count, 1);
+  });
 });
 
 describe("pollNegative", () => {

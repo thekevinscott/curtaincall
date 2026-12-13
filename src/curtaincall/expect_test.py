@@ -112,6 +112,22 @@ def describe_poll():
         _poll(check, timeout=2.0, interval=0.01)
         assert state["count"] >= 2
 
+    def it_stops_at_the_deadline_instead_of_sleeping_a_full_interval():
+        start = time.monotonic()
+        with pytest.raises(AssertionError):
+            _poll(lambda: False, timeout=0.01, interval=1.0)
+        assert time.monotonic() - start < 0.5
+
+    def it_checks_once_more_at_the_deadline():
+        calls = []
+        _poll(lambda: calls.append(1) or len(calls) >= 2, timeout=0.02, interval=1.0)
+        assert len(calls) == 2
+
+    def it_checks_once_when_the_timeout_is_zero():
+        calls = []
+        _poll(lambda: calls.append(1) or True, timeout=0)
+        assert len(calls) == 1
+
 
 def describe_poll_negative():
 
