@@ -2,7 +2,7 @@
 
 import { inspect } from "node:util";
 import type { Terminal } from "./terminal.js";
-import { codePointLength, lstrip, strip } from "./text.js";
+import { lstrip, strip } from "./text.js";
 import { LookupError } from "./types.js";
 
 /** A matched cell position on the screen. */
@@ -24,6 +24,21 @@ export let locatorTarget: (locator: Locator) => {
 
 function cell(row: number, col: number): CellMatch {
   return Object.freeze({ row, col });
+}
+
+// A cell can hold several code points (emoji + VS16, combining marks), so string
+// offsets in the joined row don't equal columns.
+function cellRange(row: string[], start: number, end: number): number[] {
+  const cols: number[] = [];
+  let offset = 0;
+  row.forEach((text, col) => {
+    const next = offset + text.length;
+    if (next > start && offset < end) {
+      cols.push(col);
+    }
+    offset = next;
+  });
+  return cols;
 }
 
 function withFlags(pattern: RegExp, source: string, global: boolean): RegExp {
@@ -65,37 +80,37 @@ export class Locator {
     const matches: CellMatch[] = [];
 
     buffer.forEach((row, rowIdx) => {
-      const line = row.join("");
       if (this.#full) {
-        this.#matchFullLine(line, rowIdx, matches);
+        this.#matchFullLine(row, rowIdx, matches);
       } else {
-        this.#matchSubstring(line, rowIdx, matches);
+        this.#matchSubstring(row, rowIdx, matches);
       }
     });
 
     return matches;
   }
 
-  #matchFullLine(line: string, rowIdx: number, matches: CellMatch[]): void {
+  #matchFullLine(row: string[], rowIdx: number, matches: CellMatch[]): void {
+    const line = row.join("");
     const stripped = strip(line);
-    const offset = codePointLength(line) - codePointLength(lstrip(line));
+    const offset = line.length - lstrip(line).length;
     const matched =
       this.#text instanceof RegExp
         ? this.#fullMatch(stripped) !== null
         : stripped === this.#text;
 
     if (matched) {
-      for (let colIdx = 0; colIdx < codePointLength(stripped); colIdx++) {
-        matches.push(cell(rowIdx, offset + colIdx));
+      for (const col of cellRange(row, offset, offset + stripped.length)) {
+        matches.push(cell(rowIdx, col));
       }
     }
   }
 
-  #matchSubstring(line: string, rowIdx: number, matches: CellMatch[]): void {
+  #matchSubstring(row: string[], rowIdx: number, matches: CellMatch[]): void {
+    const line = row.join("");
     const push = (index: number, matched: string) => {
-      const start = codePointLength(line.slice(0, index));
-      for (let colIdx = 0; colIdx < codePointLength(matched); colIdx++) {
-        matches.push(cell(rowIdx, start + colIdx));
+      for (const col of cellRange(row, index, index + matched.length)) {
+        matches.push(cell(rowIdx, col));
       }
     };
 

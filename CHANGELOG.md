@@ -43,6 +43,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Fixed
 
+- TypeScript locators report the right column on rows where a cell holds several code points, such as an emoji with a variation selector (🏷️) or a letter with a combining mark. Before this fix every later match on the row sat one column too far right, so `toBeHighlighted` and colour assertions read the wrong cells.
 - `Terminal` now sends the emulator's replies to terminal queries back to the program, as a real terminal does. A program that asks for device attributes (`ESC[c`) or the cursor position no longer waits for an answer that never comes. Python and TypeScript.
 - Intermittent `isalive() encountered condition where "terminated" is 0, but there was no child process` errors. The reader thread and the caller could both call pexpect's `isalive()` (which calls `waitpid()`) at the same time; `Terminal` now serializes every call that can reap the child.
 - Output a process wrote just before exiting could be lost, so a locator for its last line failed with "Process exited". pexpect can report EOF before those bytes reach the pty; the reader now reads the pty until it is empty before stopping.
