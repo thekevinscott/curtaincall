@@ -10,6 +10,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Added
 
+- `toHaveStyle({ bold, dim, italic, underscore, reverse })` locator assertion in TypeScript. It waits until every matched cell has each given flag, and `false` checks that a flag is absent. `CellStyle` gains `dim`.
 - `Terminal.kill({ signal })` in TypeScript sends the given signal before the usual SIGHUP, SIGCONT, SIGINT, SIGKILL sequence. `kill({ signal: "SIGKILL" })` skips a program's graceful shutdown, which saves up to a few hundred milliseconds per test.
 - The TypeScript package publishes to npm as `curtaincall-cli` through the existing putitoutthere release workflow. It releases on merges that touch `packages/ts/src/**` or `packages/ts/package.json`, and its tags are `ts-v{version}`, separate from the Python `v{version}` tags.
 - `to_be_highlighted()` / `not_to_be_highlighted()` locator assertions (`toBeHighlighted()` / `notToBeHighlighted()` in TypeScript). A cell counts as highlighted when it is reverse video or has a non-default background, so tests can check which menu item is selected.

@@ -27,6 +27,7 @@ describe("cursor position", () => {
 describe("cell style", () => {
   const flags = {
     bold: false,
+    dim: false,
     italic: false,
     underscore: false,
     reverse: false,
