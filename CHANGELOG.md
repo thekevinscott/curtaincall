@@ -43,6 +43,7 @@ Breaking changes and meaningful deprecations must also add an entry to [MIGRATIO
 
 ### Fixed
 
+- Polling assertions stop at their timeout. They used to sleep a full poll interval (100 ms) after a failed check even when the deadline had already passed, so every timeout could run up to 100 ms over. They now cut the last sleep short, check once more at the deadline, and with a zero timeout check once before failing. Python and TypeScript.
 - TypeScript locators report the right column on rows where a cell holds several code points, such as an emoji with a variation selector (🏷️) or a letter with a combining mark. Before this fix every later match on the row sat one column too far right, so `toBeHighlighted` and colour assertions read the wrong cells.
 - `Terminal` now sends the emulator's replies to terminal queries back to the program, as a real terminal does. A program that asks for device attributes (`ESC[c`) or the cursor position no longer waits for an answer that never comes. Python and TypeScript.
 - Intermittent `isalive() encountered condition where "terminated" is 0, but there was no child process` errors. The reader thread and the caller could both call pexpect's `isalive()` (which calls `waitpid()`) at the same time; `Terminal` now serializes every call that can reap the child.

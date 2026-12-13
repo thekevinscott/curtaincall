@@ -58,11 +58,15 @@ async function pollUntil(
   { timeout, interval = 100, failureMessage = "", screenFn }: PollOptions,
 ): Promise<void> {
   const deadline = performance.now() + timeout;
-  while (performance.now() < deadline) {
+  while (true) {
     if (checkFn() === wanted) {
       return;
     }
-    await sleep(interval);
+    const left = deadline - performance.now();
+    if (left <= 0) {
+      break;
+    }
+    await sleep(Math.min(interval, left));
   }
 
   let message = failureMessage;

@@ -62,7 +62,7 @@ def _poll_until(
     terminal: Terminal | None,
 ) -> None:
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
         if done_fn():
             return
         if terminal is not None and not terminal.is_alive:
@@ -71,7 +71,10 @@ def _poll_until(
             if done_fn():
                 return
             _fail(f"{failure_message}\n\n{terminal._exit_description()}", screen_fn)
-        time.sleep(interval)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        time.sleep(min(interval, left))
     _fail(failure_message, screen_fn)
 
 
