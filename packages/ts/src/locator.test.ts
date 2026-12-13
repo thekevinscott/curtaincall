@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { Locator } from "./locator.js";
-import type { Terminal } from "./terminal.js";
+import { Terminal, feed } from "./terminal.js";
 import { LookupError } from "./types.js";
 
 function mockTerminal(lines: string[], { cols = 80, scrollback = 0 } = {}) {
@@ -173,5 +173,42 @@ describe("locator code point columns", () => {
     const cells = new Locator(term, "World").cells;
     assert.equal(cells[0]?.col, 2);
     assert.equal(cells.length, 5);
+  });
+
+  it("counts a cell holding several code points as one column", () => {
+    const row = ["\u{1F3F7}\uFE0F", " ", ..."World".padEnd(18)];
+    const term = { getBuffer: () => [row] } as unknown as Terminal;
+    assert.deepEqual(
+      new Locator(term, "World").cells.map((c) => c.col),
+      [2, 3, 4, 5, 6],
+    );
+    assert.deepEqual(
+      new Locator(term, "\u{1F3F7}\uFE0F").cells.map((c) => c.col),
+      [0],
+    );
+  });
+
+  it("counts a combining mark with its base character", () => {
+    const row = ["x\u0301", ..."ab".padEnd(9)];
+    const term = { getBuffer: () => [row] } as unknown as Terminal;
+    assert.deepEqual(
+      new Locator(term, "ab").cells.map((c) => c.col),
+      [1, 2],
+    );
+    assert.deepEqual(
+      new Locator(term, "x\u0301ab", { full: true }).cells.map((c) => c.col),
+      [0, 1, 2],
+    );
+  });
+
+  it("finds text after a variation-selector emoji on a real screen", async () => {
+    const term = new Terminal("echo test", { rows: 3, cols: 20 });
+    await feed(term, "\u{1F3F7}\uFE0F World");
+    const cols = term.getByText("World").cells.map((c) => c.col);
+    const start = term.getViewableBuffer()[0]?.indexOf("W");
+    assert.deepEqual(
+      cols,
+      [0, 1, 2, 3, 4].map((i) => (start ?? -1) + i),
+    );
   });
 });
