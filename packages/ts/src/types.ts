@@ -11,6 +11,7 @@ export interface CellStyle {
   readonly fg: string;
   readonly bg: string;
   readonly bold: boolean;
+  readonly dim: boolean;
   readonly italic: boolean;
   readonly underscore: boolean;
   readonly reverse: boolean;

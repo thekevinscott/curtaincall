@@ -283,6 +283,36 @@ describe("locator assertions", () => {
     await rejectsWith(assertions.toHaveBgColor("red", { timeout: 200 }));
   });
 
+  it("toHaveStyle passes when every cell has the flags", async () => {
+    const assertions = await locate("\x1b[1mdue\x1b[0m", "due");
+    await assertions.toHaveStyle({ bold: true, dim: false }, { timeout: 500 });
+  });
+
+  it("toHaveStyle checks dim", async () => {
+    const assertions = await locate("\x1b[2m●\x1b[0m", "●");
+    await assertions.toHaveStyle({ dim: true }, { timeout: 500 });
+  });
+
+  it("toHaveStyle raises when one cell lacks a flag", async () => {
+    const assertions = await locate("\x1b[1md\x1b[0mue", "due");
+    await rejectsWith(
+      assertions.toHaveStyle({ bold: true }, { timeout: 200 }),
+      /to have style \{ bold: true \}/,
+    );
+  });
+
+  it("toHaveStyle with false passes on plain text", async () => {
+    const assertions = await locate("due", "due");
+    await assertions.toHaveStyle({ bold: false }, { timeout: 500 });
+  });
+
+  it("toHaveStyle fails when no cells", async () => {
+    const assertions = await locate("", "MISSING");
+    await rejectsWith(
+      assertions.toHaveStyle({ bold: false }, { timeout: 200 }),
+    );
+  });
+
   it("toBeHighlighted passes for reverse video", async () => {
     const assertions = await locate("\x1b[7mS\x1b[0m", "S");
     await assertions.toBeHighlighted({ timeout: 200 });

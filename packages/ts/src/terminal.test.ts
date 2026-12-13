@@ -363,10 +363,17 @@ describe("terminal getCharAt styles", () => {
       fg: "default",
       bg: "default",
       bold: false,
+      dim: false,
       italic: false,
       underscore: false,
       reverse: false,
     });
+  });
+
+  it("reports dim text", async () => {
+    const term = makeTerminal(3, 10);
+    await feed(term, "\x1b[2mX\x1b[0m");
+    assert.equal(charAt(term, 0, 0).dim, true);
   });
 
   it("names the eight ansi colours as pyte does", async () => {

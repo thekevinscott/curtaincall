@@ -6,6 +6,7 @@ export * as ansi from "./ansi.js";
 export {
   expect,
   type LocatorAssertions,
+  type StyleFlags,
   type TerminalAssertions,
   type TimeoutOptions,
 } from "./expect.js";

@@ -12,6 +12,11 @@ export interface TimeoutOptions {
   timeout?: number;
 }
 
+/** Text attributes checked by `toHaveStyle()`. Colours have their own assertions. */
+export type StyleFlags = Partial<
+  Pick<CellStyle, "bold" | "dim" | "italic" | "underscore" | "reverse">
+>;
+
 export interface PollOptions {
   timeout: number;
   interval?: number;
@@ -167,6 +172,20 @@ export class LocatorAssertions {
     return this.#pollCells(
       (char) => colorMatches(char.bg, color),
       `to have bg color ${inspect(color)}`,
+      true,
+      timeout,
+    );
+  }
+
+  /** Assert every matched cell has each given attribute, e.g. `{ bold: true }` or `{ dim: false }`. */
+  toHaveStyle(
+    style: StyleFlags,
+    { timeout = 5000 }: TimeoutOptions = {},
+  ): Promise<void> {
+    const wanted = Object.entries(style) as [keyof StyleFlags, boolean][];
+    return this.#pollCells(
+      (char) => wanted.every(([key, value]) => char[key] === value),
+      `to have style ${inspect(style)}`,
       true,
       timeout,
     );

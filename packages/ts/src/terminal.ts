@@ -362,6 +362,7 @@ export class Terminal {
       fg: colorName(cell.isFgDefault(), cell.isFgPalette(), cell.getFgColor()),
       bg: colorName(cell.isBgDefault(), cell.isBgPalette(), cell.getBgColor()),
       bold: cell.isBold() !== 0,
+      dim: cell.isDim() !== 0,
       italic: cell.isItalic() !== 0,
       underscore: cell.isUnderline() !== 0,
       reverse: cell.isInverse() !== 0,
